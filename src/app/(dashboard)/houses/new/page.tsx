@@ -77,6 +77,7 @@ export default function NewHousePage() {
     projectName: '',
     city: '',
     state: '',
+    pincode: '',
     plotSize: '',
     houseTypeName: '',
     floors: '1',
@@ -107,6 +108,7 @@ export default function NewHousePage() {
     if (!form.projectName.trim()) e.projectName = 'Project name is required'
     if (!form.city.trim()) e.city = 'City is required'
     if (!form.state) e.state = 'State is required'
+    if (form.pincode.trim() && !/^[1-9][0-9]{5}$/.test(form.pincode.trim())) e.pincode = 'PIN code must be 6 digits and not start with 0'
     if (!form.houseTypeName) e.houseTypeName = 'House type is required'
     setErrors(e)
     return Object.keys(e).length === 0
@@ -147,6 +149,7 @@ export default function NewHousePage() {
           projectName: form.projectName,
           city: form.city,
           state: form.state,
+          pincode: form.pincode.trim() || undefined,
           plotSize: form.plotSize ? parseFloat(form.plotSize) : undefined,
           houseTypeId,
           floors: parseInt(form.floors),
@@ -240,6 +243,16 @@ export default function NewHousePage() {
                   ]}
                 />
               </div>
+              <Input
+                label="PIN code"
+                placeholder="e.g., 141001"
+                inputMode="numeric"
+                maxLength={6}
+                value={form.pincode}
+                onChange={(e) => update('pincode', e.target.value.replace(/\D/g, ''))}
+                error={errors.pincode}
+                helperText="Optional. Used to find businesses near your project."
+              />
               <div className="grid grid-cols-2 gap-3">
                 <Select
                   label="House Type"

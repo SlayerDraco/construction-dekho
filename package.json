@@ -16,7 +16,11 @@
     "db:setup": "prisma db push && tsx prisma/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:seed-directory": "tsx prisma/seed-directory.ts"
+    "db:seed-directory": "tsx prisma/seed-directory.ts",
+    "worker": "tsx scripts/discovery-worker.ts",
+    "db:seed-discovery": "tsx prisma/seed-discovery.ts",
+    "db:import-pincodes": "tsx scripts/import-pincodes.ts",
+    "discovery:demo": "tsx scripts/discovery-demo.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1068.0",

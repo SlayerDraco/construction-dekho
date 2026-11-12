@@ -1,4 +1,4 @@
-import { PGlite } from '@electric-sql/pglite'
+import { PGlite, types } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { SqlExecutor } from '../../src/lib/directory/sql-executor'
@@ -9,16 +9,36 @@ export const MIGRATION_SQL = readFileSync(path.join(root, 'prisma/sql/001_busine
 export const CHECKS_MARKER = '-- Database-level guards'
 export const MIGRATION_DDL_ONLY = MIGRATION_SQL.split(CHECKS_MARKER)[0]
 
-export function pgliteExecutor(db: PGlite): SqlExecutor {
-  return {
-    all: async <T>(sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows as T[],
-    run: async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).affectedRows ?? 0,
+
+/** Interpret PostgreSQL timestamp-without-time-zone values as UTC in tests. */
+export const newPglite = () =>
+  new PGlite({
+    parsers: {
+      [types.TIMESTAMP]: (value: string) =>
+        new Date(value.replace(' ', 'T') + 'Z'),
+    },
+  })
+
+type Queryable = Pick<PGlite, 'query'>
+
+function wrap(q: Queryable, root: PGlite | null): SqlExecutor {
+  const self: SqlExecutor = {
+    all: async <T>(sql: string, params: unknown[] = []) => (await q.query(sql, params)).rows as T[],
+    run: async (sql: string, params: unknown[] = []) => (await q.query(sql, params)).affectedRows ?? 0,
+    // Root executors open a real transaction; executors already in one join it.
+    transaction: <T>(fn: (tx: SqlExecutor) => Promise<T>) =>
+      root ? root.transaction(async (tx) => fn(wrap(tx, null))) : fn(self),
   }
+  return self
+}
+
+export function pgliteExecutor(db: PGlite): SqlExecutor {
+  return wrap(db, db)
 }
 
 /** A database that looks like the app BEFORE this phase (legacy tables only). */
 export async function legacyDb() {
-  const db = new PGlite()
+  const db = newPglite()
   await db.exec(LEGACY_SQL)
   return db
 }

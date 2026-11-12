@@ -10,7 +10,9 @@ import { migratedDb } from './helpers'
  * The expected shape comes from Prisma's own generated datamodel (Prisma.dmmf), not from a copy.
  */
 const dm = Prisma.dmmf.datamodel
-const models = dm.models.filter((m) => m.name.startsWith('Business'))
+// Phase 2 added two Business* models; they are covered by tests/discovery/migration-p2.test.ts against migration 002.
+const PHASE2_BUSINESS_MODELS = ['BusinessDedupeKey', 'BusinessMergeRecord']
+const models = dm.models.filter((m) => m.name.startsWith('Business') && !PHASE2_BUSINESS_MODELS.includes(m.name))
 const schemaText = readFileSync(path.resolve(__dirname, '../../prisma/schema.prisma'), 'utf8')
 
 const typeMap: Record<string, string> = {

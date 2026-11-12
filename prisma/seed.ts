@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client'
 import { runDirectoryFoundation } from '../src/lib/directory/run'
+import { runDiscoveryFoundation } from '../src/lib/discovery/run'
 
 const prisma = new PrismaClient()
 
@@ -110,8 +111,8 @@ async function main() {
   await prisma.house.deleteMany({ where: { id: { in: ['demo-house-sharma', 'demo-house-nair'] } } })
 
   const houses = [
-    { id: 'demo-house-sharma', ownerId: 'demo-client-002', projectName: 'Sharma Villa', city: 'Bangalore', state: 'Karnataka', plotSize: 2400, houseTypeId: houseType.id, floors: 2, bedrooms: 4, bathrooms: 4, parkingSpaces: 2, completedStages: 6, status: 'COMPLETED' as const },
-    { id: 'demo-house-nair', ownerId: 'demo-client-003', projectName: 'Nair Duplex', city: 'Mumbai', state: 'Maharashtra', plotSize: 1500, houseTypeId: duplex.id, floors: 2, bedrooms: 3, bathrooms: 3, parkingSpaces: 1, completedStages: 3, status: 'ACTIVE' as const },
+    { id: 'demo-house-sharma', ownerId: 'demo-client-002', projectName: 'Sharma Villa', city: 'Bangalore', state: 'Karnataka', pincode: '560001', plotSize: 2400, houseTypeId: houseType.id, floors: 2, bedrooms: 4, bathrooms: 4, parkingSpaces: 2, completedStages: 6, status: 'COMPLETED' as const },
+    { id: 'demo-house-nair', ownerId: 'demo-client-003', projectName: 'Nair Duplex', city: 'Mumbai', state: 'Maharashtra', pincode: '400001', plotSize: 1500, houseTypeId: duplex.id, floors: 2, bedrooms: 3, bathrooms: 3, parkingSpaces: 1, completedStages: 3, status: 'ACTIVE' as const },
   ]
 
   for (const h of houses) {
@@ -211,6 +212,8 @@ async function main() {
   // ---------- Business directory foundation (taxonomy, sources, backfill of providers above) ----------
   const directory = await runDirectoryFoundation(prisma)
   console.log('Directory foundation:', JSON.stringify(directory))
+  const discovery = await runDiscoveryFoundation(prisma)
+  console.log('Discovery foundation:', JSON.stringify(discovery))
 
   console.log('✅ Demo data seeded successfully.')
 }

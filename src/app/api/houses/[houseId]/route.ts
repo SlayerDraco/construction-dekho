@@ -3,11 +3,14 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { requireHouseAccess } from '@/lib/auth'
 import { createAuditLog } from '@/lib/audit'
+import { discoverForHouseInBackground } from '@/lib/discovery/http'
+import { PIN_REGEX } from '@/lib/discovery/geo'
 
 const updateHouseSchema = z.object({
   projectName: z.string().min(2).max(100).optional(),
   city: z.string().min(2).max(100).optional(),
   state: z.string().min(2).max(100).optional(),
+  pincode: z.string().trim().regex(PIN_REGEX, 'PIN code must be 6 digits and not start with 0').nullable().optional(),
   plotSize: z.number().optional(),
   floors: z.number().int().min(1).max(10).optional(),
   bedrooms: z.number().int().min(1).max(20).optional(),
@@ -86,11 +89,14 @@ export async function PUT(
     return NextResponse.json({ error: 'Validation failed', details: parsed.error.flatten() }, { status: 400 })
   }
 
+  const before = parsed.data.pincode !== undefined ? await prisma.house.findUnique({ where: { id: houseId }, select: { pincode: true } }) : null
   const house = await prisma.house.update({
     where: { id: houseId },
     data: parsed.data,
     include: { houseType: true },
   })
+  // A new or changed PIN may need local discovery. Enqueued after the response; never blocks the update.
+  if (parsed.data.pincode && parsed.data.pincode !== before?.pincode) discoverForHouseInBackground(houseId, user!.id)
 
   await createAuditLog({
     userId: user!.id,

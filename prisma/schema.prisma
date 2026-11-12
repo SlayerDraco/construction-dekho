@@ -205,6 +205,10 @@ model House {
   reviews        Review[]
   auditLogs      AuditLog[]
 
+  // Phase 2: project PIN code is the primary geographic reference for discovery. Nullable for existing rows.
+  pincode        String?
+
+  @@index([pincode])
   @@map("houses")
 }
 
@@ -813,6 +817,10 @@ model BusinessListing {
   images          BusinessImage[]
   userLinks       BusinessUserLink[]
   auditLogs       BusinessAuditLog[]
+  dedupeKeys      BusinessDedupeKey[]
+  mergeRecords    BusinessMergeRecord[]
+  duplicateOfCandidates DiscoveryCandidate[] @relation("CandidateDuplicate")
+  publishedFromCandidates DiscoveryCandidate[] @relation("CandidatePublished")
 
   @@index([listingStatus])
   @@index([verificationStatus])
@@ -856,6 +864,8 @@ model BusinessCategory {
   stageMappings    BusinessCategoryStage[]
   externalMappings BusinessCategoryExternalMapping[]
   legacyMaps       BusinessLegacyCategoryMap[]
+  discoveryCoverages DiscoveryCoverage[]
+  discoveryJobs    DiscoveryJob[]
 
   @@index([parentId])
   @@index([isActive, displayOrder])
@@ -1000,6 +1010,11 @@ model BusinessDataSource {
   sourceRecords BusinessSourceRecord[]
   provenance    BusinessFieldProvenance[]
   images        BusinessImage[]
+  discoveryConfig DiscoverySourceConfig?
+  discoveryCoverages DiscoveryCoverage[]
+  discoveryJobs DiscoveryJob[]
+  discoveryCandidates DiscoveryCandidate[]
+  discoveryRequestLogs DiscoveryRequestLog[]
 
   @@map("business_data_sources")
 }
@@ -1099,4 +1114,347 @@ model BusinessAuditLog {
   @@index([entityType, entityId])
   @@index([action])
   @@map("business_audit_logs")
+}
+
+
+// ============================================================
+// DISCOVERY ENGINE (Vendor Intelligence, Phase 2)
+//
+// Demand-triggered, asynchronous discovery. A coverage row is the unit of "have we looked here?"
+// (location x category x source x radius). A job fulfils a coverage. Candidates are staged records
+// from a source; publishing a candidate creates or links a BusinessListing (Phase 1 tables).
+// Additive: the only change to an existing table is the nullable houses.pincode column.
+// ============================================================
+
+enum PincodeAccuracy {
+  EXACT
+  APPROXIMATE
+}
+
+enum GeoResolutionQuality {
+  EXACT
+  APPROXIMATE
+  ADMIN_AREA_ONLY
+  UNRESOLVED
+}
+
+enum DiscoveryCoverageStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum DiscoveryJobStatus {
+  QUEUED
+  RUNNING
+  PAUSED
+  SUCCEEDED
+  FAILED
+  DEAD
+  CANCELLED
+}
+
+enum DiscoveryJobTrigger {
+  HOMEOWNER_PROJECT
+  HOMEOWNER_SEARCH
+  ADMIN
+  SCHEDULED_REFRESH
+}
+
+enum DiscoveryErrorClass {
+  RETRYABLE
+  RATE_LIMITED
+  QUOTA_EXHAUSTED
+  PERMANENT
+  POLICY_BLOCKED
+}
+
+enum DiscoveryCandidateStatus {
+  NEEDS_REVIEW
+  PUBLISHED
+  REJECTED
+  SUPPRESSED
+  LINKED
+}
+
+enum DuplicateBand {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum DedupeKeyType {
+  PHONE
+  DOMAIN
+  NAME_PIN
+}
+
+// PIN code -> administrative area and coordinates. Loaded from a dataset you are licensed to use.
+// A PIN that is absent here is UNRESOLVED; coordinates are never invented.
+model PincodeReference {
+  pincode     String           @id
+  locality    String?
+  city        String
+  district    String?
+  state       String
+  latitude    Float?
+  longitude   Float?
+  accuracy    PincodeAccuracy?
+  source      String
+  isFixture   Boolean          @default(false)
+  licenceNote String?
+  updatedAt   DateTime         @updatedAt
+
+  @@index([state, city])
+  @@map("pincode_references")
+}
+
+// Admin-controllable runtime settings for one source. Separate from the policy registry (BusinessDataSource).
+model DiscoverySourceConfig {
+  dataSourceId        String    @id
+  adapterKey          String
+  enabled             Boolean   @default(false)
+  maxConcurrency      Int       @default(1)
+  requestsPerMinute   Int       @default(30)
+  dailyRequestQuota   Int?
+  maxPagesPerJob      Int       @default(5)
+  pageSize            Int       @default(25)
+  refreshIntervalDays Int       @default(30)
+  maxAttempts         Int       @default(4)
+  consecutiveFailures Int       @default(0)
+  pausedUntil         DateTime?
+  pausedReason        String?
+  updatedById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  dataSource BusinessDataSource @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+
+  @@map("discovery_source_configs")
+}
+
+// "Have we looked here?" for one location x category x source x radius. An estimate, never proof of completeness.
+model DiscoveryCoverage {
+  id                String                  @id @default(uuid())
+  geoKey            String
+  pincode           String?
+  locality          String?
+  city              String?
+  district          String?
+  state             String?
+  latitude          Float?
+  longitude         Float?
+  resolutionQuality GeoResolutionQuality
+  radiusKm          Float
+  categoryId        String
+  dataSourceId      String
+  status            DiscoveryCoverageStatus @default(PENDING)
+  lastAttemptAt     DateTime?
+  lastSuccessAt     DateTime?
+  nextRefreshAt     DateTime?
+  resultsTruncated  Boolean                 @default(false)
+  candidateCount    Int                     @default(0)
+  acceptedCount     Int                     @default(0)
+  rejectedCount     Int                     @default(0)
+  reviewCount       Int                     @default(0)
+  duplicateCount    Int                     @default(0)
+  errorCode         String?
+  errorMessage      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  category   BusinessCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  dataSource BusinessDataSource  @relation(fields: [dataSourceId], references: [id], onDelete: Restrict)
+  jobs       DiscoveryJob[]
+  candidates DiscoveryCandidate[]
+
+  @@unique([geoKey, radiusKm, categoryId, dataSourceId], map: "discovery_coverages_geo_cat_src_key")
+  @@index([categoryId, dataSourceId, status])
+  @@index([latitude, longitude])
+  @@index([state, city])
+  @@map("discovery_coverages")
+}
+
+model DiscoveryJob {
+  id             String              @id @default(uuid())
+  coverageId     String
+  dataSourceId   String
+  categoryId     String
+  idempotencyKey String              @unique
+  status         DiscoveryJobStatus  @default(QUEUED)
+  trigger        DiscoveryJobTrigger
+  priority       Int                 @default(0)
+  attempts       Int                 @default(0)
+  maxAttempts    Int                 @default(4)
+  runAfter       DateTime            @default(now())
+  lockedBy       String?
+  lockedAt       DateTime?
+  lockExpiresAt  DateTime?
+  cursor         Json?
+  pagesDone      Int                 @default(0)
+  recordsSeen    Int                 @default(0)
+  params         Json
+  houseId        String?
+  requestedById  String?
+  errorClass     DiscoveryErrorClass?
+  lastError      String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  coverage   DiscoveryCoverage    @relation(fields: [coverageId], references: [id], onDelete: Cascade)
+  dataSource BusinessDataSource   @relation(fields: [dataSourceId], references: [id], onDelete: Restrict)
+  category   BusinessCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  events     DiscoveryJobEvent[]
+  requestLogs DiscoveryRequestLog[]
+  candidates DiscoveryCandidate[]
+
+  @@index([status, runAfter, priority], map: "discovery_jobs_queue_idx")
+  @@index([dataSourceId, status])
+  @@index([coverageId])
+  @@index([houseId])
+  @@map("discovery_jobs")
+}
+
+// Per-job audit history: every state change and notable step.
+model DiscoveryJobEvent {
+  id        String   @id @default(uuid())
+  jobId     String
+  level     String
+  event     String
+  message   String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  job DiscoveryJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+  @@map("discovery_job_events")
+}
+
+// One row per outbound source request. Cost is null (unknown) unless the source reported it. Never estimated.
+model DiscoveryRequestLog {
+  id             String               @id @default(uuid())
+  jobId          String?
+  dataSourceId   String
+  requestedAt    DateTime             @default(now())
+  durationMs     Int?
+  ok             Boolean
+  httpStatus     Int?
+  resultCount    Int                  @default(0)
+  fieldMask      String?
+  costPaise      Int?
+  quotaRemaining Int?
+  errorClass     DiscoveryErrorClass?
+  errorMessage   String?
+
+  job        DiscoveryJob?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  dataSource BusinessDataSource @relation(fields: [dataSourceId], references: [id], onDelete: Restrict)
+
+  @@index([dataSourceId, requestedAt])
+  @@index([jobId])
+  @@map("discovery_request_logs")
+}
+
+// A staged record from a source, after normalisation and before (or instead of) becoming a listing.
+model DiscoveryCandidate {
+  id                  String                   @id @default(uuid())
+  dataSourceId        String
+  coverageId          String?
+  jobId               String?
+  externalId          String
+  status              DiscoveryCandidateStatus @default(NEEDS_REVIEW)
+  name                String?
+  normalizedName      String?
+  description         String?
+  phone               String?
+  phoneNormalized     String?
+  website             String?
+  websiteDomain       String?
+  addressLine1        String?
+  locality            String?
+  city                String?
+  district            String?
+  state               String?
+  pincode             String?
+  latitude            Float?
+  longitude           Float?
+  distanceKm          Float?
+  sourceCategories    String[]
+  categoryIds         String[]
+  // Original source payload. Only populated when the source policy permits storage.
+  sourceData          Json?
+  qualityScore        Float?
+  qualityBreakdown    Json?
+  decisionCodes       String[]
+  decisionReason      String?
+  decidedBy           String?
+  decidedAt           DateTime?
+  duplicateBand       DuplicateBand            @default(NONE)
+  duplicateScore      Float?
+  duplicateBusinessId String?
+  duplicateEvidence   Json?
+  publishedBusinessId String?
+  isFixture           Boolean                  @default(false)
+  fieldEdits          Json?
+  fetchedAt           DateTime                 @default(now())
+  lastSeenAt          DateTime                 @default(now())
+  retainUntil         DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  dataSource        BusinessDataSource @relation(fields: [dataSourceId], references: [id], onDelete: Restrict)
+  coverage          DiscoveryCoverage? @relation(fields: [coverageId], references: [id], onDelete: SetNull)
+  job               DiscoveryJob?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  duplicateBusiness BusinessListing?   @relation("CandidateDuplicate", fields: [duplicateBusinessId], references: [id], onDelete: SetNull)
+  publishedBusiness BusinessListing?   @relation("CandidatePublished", fields: [publishedBusinessId], references: [id], onDelete: SetNull)
+  mergeRecords      BusinessMergeRecord[]
+
+  @@unique([dataSourceId, externalId])
+  @@index([status, createdAt])
+  @@index([coverageId])
+  @@index([phoneNormalized])
+  @@index([websiteDomain])
+  @@index([normalizedName, pincode])
+  @@index([duplicateBand])
+  @@index([publishedBusinessId])
+  @@map("discovery_candidates")
+}
+
+// Indexed identity keys used to find duplicates without scanning the listings table.
+model BusinessDedupeKey {
+  id         String        @id @default(uuid())
+  businessId String
+  keyType    DedupeKeyType
+  keyValue   String
+  createdAt  DateTime      @default(now())
+
+  business BusinessListing @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, keyType, keyValue], map: "business_dedupe_keys_biz_type_val_key")
+  @@index([keyType, keyValue])
+  @@map("business_dedupe_keys")
+}
+
+// Permanent record of a candidate being merged into an existing listing.
+model BusinessMergeRecord {
+  id                String   @id @default(uuid())
+  survivorBusinessId String
+  candidateId       String?
+  mergedById        String?
+  reason            String?
+  fieldsApplied     Json?
+  candidateSnapshot Json?
+  createdAt         DateTime @default(now())
+
+  survivor  BusinessListing     @relation(fields: [survivorBusinessId], references: [id], onDelete: Restrict)
+  candidate DiscoveryCandidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+
+  @@index([survivorBusinessId])
+  @@index([candidateId])
+  @@map("business_merge_records")
 }

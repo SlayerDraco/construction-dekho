@@ -9,6 +9,11 @@ export interface SqlExecutor {
   all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>
   /** Run a statement and return the number of affected rows. */
   run(sql: string, params?: unknown[]): Promise<number>
+  /**
+   * Run `fn` atomically. Called on an executor that is already inside a transaction, it joins that
+   * transaction instead of nesting. Keep transactions short: Neon's pooler is transaction-scoped.
+   */
+  transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T>
 }
 
 /** UTC "now" for TIMESTAMP(3) columns (Prisma stores UTC without a time zone). */

@@ -43,6 +43,7 @@ export function HouseSettings({ house, houseTypes, allFeatures }: HouseSettingsP
     projectName: house.projectName,
     city: house.city,
     state: house.state,
+    pincode: house.pincode ?? '',
     plotSize: house.plotSize?.toString() ?? '',
     floors: house.floors.toString(),
     bedrooms: house.bedrooms.toString(),
@@ -58,6 +59,10 @@ export function HouseSettings({ house, houseTypes, allFeatures }: HouseSettingsP
   }, {})
 
   async function handleSave() {
+    if (form.pincode.trim() && !/^[1-9][0-9]{5}$/.test(form.pincode.trim())) {
+      toast.error('PIN code must be 6 digits and not start with 0')
+      return
+    }
     setSaving(true)
     try {
       const res = await fetch(`/api/houses/${house.id}`, {
@@ -67,6 +72,7 @@ export function HouseSettings({ house, houseTypes, allFeatures }: HouseSettingsP
           projectName: form.projectName,
           city: form.city,
           state: form.state,
+          pincode: form.pincode.trim() || null,
           plotSize: form.plotSize ? parseFloat(form.plotSize) : undefined,
           floors: parseInt(form.floors),
           bedrooms: parseInt(form.bedrooms),
@@ -136,6 +142,14 @@ export function HouseSettings({ house, houseTypes, allFeatures }: HouseSettingsP
                 options={INDIAN_STATES.map((s) => ({ label: s, value: s }))}
               />
             </div>
+            <Input
+              label="PIN code"
+              inputMode="numeric"
+              maxLength={6}
+              value={form.pincode}
+              onChange={(e) => setForm((f) => ({ ...f, pincode: e.target.value.replace(/\D/g, '') }))}
+              helperText="Used to find businesses near your project."
+            />
             <div className="grid grid-cols-2 gap-3">
               <Select
                 label="House Type"

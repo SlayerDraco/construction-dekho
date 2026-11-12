@@ -33,12 +33,12 @@ export function constraintStatement(c: DirectoryConstraint): string {
 }
 
 /** Adds any missing constraints. Safe to run repeatedly. Returns the names it added. */
-export async function applyDirectoryConstraints(exec: SqlExecutor): Promise<string[]> {
+export async function applyDirectoryConstraints(exec: SqlExecutor, list: DirectoryConstraint[] = DIRECTORY_CONSTRAINTS): Promise<string[]> {
   const existing = new Set(
     (await exec.all<{ conname: string }>(`SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_chk' ESCAPE '\\'`)).map((r) => r.conname)
   )
   const added: string[] = []
-  for (const c of DIRECTORY_CONSTRAINTS) {
+  for (const c of list) {
     if (existing.has(c.name)) continue
     await exec.run(constraintStatement(c))
     added.push(c.name)

@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import {
   Home, Map, CheckSquare, DollarSign, FileText,
   Users, Bell, Building2, ShieldCheck, BarChart3,
-  AlertTriangle, Wrench
+  AlertTriangle, Wrench, Search, Radar
 } from 'lucide-react'
 
 import { SwitchProfileButton } from './switch-profile-button'
@@ -34,6 +34,7 @@ const houseNav = (houseId: string): NavItem[] => [
   { href: `/houses/${houseId}/documents`, label: 'Documents', icon: FileText },
   { href: `/houses/${houseId}/progress`, label: 'Progress', icon: BarChart3 },
   { href: `/houses/${houseId}/alerts`, label: 'Alerts', icon: AlertTriangle },
+  { href: `/houses/${houseId}/directory`, label: 'Directory', icon: Search },
   { href: `/houses/${houseId}/members`, label: 'Team', icon: Users },
 ]
 
@@ -43,6 +44,7 @@ const adminNav: NavItem[] = [
   { href: '/admin/houses', label: 'Houses', icon: Building2 },
   { href: '/admin/providers', label: 'Providers', icon: Wrench },
   { href: '/admin/claims', label: 'Claims', icon: CheckSquare },
+  { href: '/admin/vendor-intelligence', label: 'Vendor Intelligence', icon: Radar },
 ]
 
 interface SidebarProps {

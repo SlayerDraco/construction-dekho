@@ -4,11 +4,15 @@ import { prisma } from '@/lib/prisma'
 import { requireAuth } from '@/lib/auth'
 import { initializeHouseRoadmap } from '@/lib/roadmap-engine'
 import { createAuditLog } from '@/lib/audit'
+import { discoverForHouseInBackground } from '@/lib/discovery/http'
+import { PIN_REGEX } from '@/lib/discovery/geo'
 
 const createHouseSchema = z.object({
   projectName: z.string().min(2).max(100),
   city: z.string().min(2).max(100),
   state: z.string().min(2).max(100),
+  // Optional so existing clients keep working. Needed for local business discovery.
+  pincode: z.string().trim().regex(PIN_REGEX, 'PIN code must be 6 digits and not start with 0').optional(),
   plotSize: z.number().optional(),
   houseTypeId: z.string().uuid(),
   floors: z.number().int().min(1).max(10).default(1),
@@ -75,6 +79,7 @@ export async function POST(request: NextRequest) {
       projectName: data.projectName,
       city: data.city,
       state: data.state,
+      pincode: data.pincode ?? null,
       country: 'India',
       plotSize: data.plotSize,
       houseTypeId: data.houseTypeId,
@@ -104,6 +109,9 @@ await createAuditLog({
     projectName: data.projectName,
   },
 })
+
+  // Discovery never blocks the homeowner: it is enqueued after the response is sent.
+  if (data.pincode) discoverForHouseInBackground(house.id, (user as any).id)
 
   const fullHouse = await prisma.house.findUnique({ where: { id: house.id }, include: { houseType: true, houseStages: { include: { stage: true } } } })
   return NextResponse.json(fullHouse, { status: 201 })

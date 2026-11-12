@@ -339,3 +339,19 @@ Run `npm run db:seed` to rebuild the demo houses, or clear the `demo_profile_id`
 - New server pages should read the session through `getCurrentUser()` and API routes through `requireAuth()`, `requireAdmin()` or `requireHouseAccess()`.
 - New demo users must be added to **both** `src/lib/demo-profiles.ts` and `prisma/seed.ts` with matching ids.
 - Style every new component for both light and dark mode.
+
+## Vendor Intelligence (Phase 2): local business discovery
+
+A project's PIN code triggers **asynchronous** discovery of nearby construction businesses. Results are staged as candidates, de-duplicated and scored; only clearly safe ones are auto-published (always *unverified*), the rest go to an admin review queue. The demo runs on clearly-labelled synthetic fixtures at **₹0 external cost**.
+
+```bash
+npx prisma db push            # FIRST: adds houses.pincode + 9 tables (migrate before deploying the code)
+npm run db:seed-directory     # Phase 1 foundation
+npm run db:seed-discovery     # Phase 2 foundation (demo source, PIN fixtures, mappings)
+npm run dev
+npm run discovery:demo        # scripted end-to-end demo; or use /admin/vendor-intelligence as the admin profile
+npm run worker                # optional dedicated worker
+npm test                      # 281 tests
+```
+
+Admin module: `/admin/vendor-intelligence`. Homeowner page: a project's **Directory** tab. Optional sources (OpenStreetMap local extract, Google Places) are **disabled by default** and need a human policy review. Full documentation: `docs/phase2/PHASE2_HANDOFF.md`, deployment: `docs/phase2/MIGRATION_PLAN.md`.
